@@ -433,10 +433,7 @@ export async function getQueueEntryStatus(entryId: string): Promise<{
     const aheadCount =
       entry.status === "waiting"
         ? sameDay.filter(
-            (e) =>
-              (e.status === "waiting" && e.number < entry.number) ||
-              e.status === "in_service" ||
-              e.status === "called"
+            (e) => e.status === "waiting" && e.number < entry.number
           ).length
         : 0;
 
@@ -491,10 +488,7 @@ export async function getQueueEntryStatus(entryId: string): Promise<{
   const aheadCount =
     entry.status === "waiting"
       ? list.filter(
-          (e) =>
-            (e.status === "waiting" && e.number < entry.number) ||
-            e.status === "in_service" ||
-            e.status === "called"
+          (e) => e.status === "waiting" && e.number < entry.number
         ).length
       : 0;
 
