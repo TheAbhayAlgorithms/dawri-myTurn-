@@ -31,7 +31,7 @@ export function SettingsView({
 
   const origin =
     typeof window !== "undefined" ? window.location.origin : "https://ehleqli.com";
-  const shopUrl = `${origin}/shop/${initialShop.slug}`;
+  const shopUrl = `${origin}/shop/${initialShop.slug}/join`;
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
