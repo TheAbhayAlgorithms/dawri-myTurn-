@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -18,6 +18,10 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
 import { useI18n } from "@/i18n/context";
+import {
+  notifyShopQueueUpdated,
+  useQueueRealtime,
+} from "@/lib/realtime/useQueueRealtime";
 import type { DashboardStats } from "@/lib/store/queue-store";
 import type { PublicQueueEntry, Service, Shop } from "@/types/database";
 
@@ -64,10 +68,7 @@ export function DashboardView({
     }
   }, [shop.slug]);
 
-  useEffect(() => {
-    const timer = setInterval(refresh, 2500);
-    return () => clearInterval(timer);
-  }, [refresh]);
+  useQueueRealtime(shop.id, refresh);
 
   async function dispatchAction(payload: Record<string, unknown>) {
     setBusy(true);
@@ -77,6 +78,7 @@ export function DashboardView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slug: shop.slug, ...payload }),
       });
+      notifyShopQueueUpdated(shop.id);
       await refresh();
     } finally {
       setBusy(false);

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, LogOut, RotateCcw } from "lucide-react";
+import { Bell, BellRing, LogOut, RotateCcw } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { StatCard } from "@/components/ui/StatCard";
@@ -10,6 +10,14 @@ import { QueueAvatars } from "@/components/ui/QueueAvatars";
 import { ProgressRing } from "@/components/ui/ProgressRing";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
 import { useI18n } from "@/i18n/context";
+import {
+  notifyShopQueueUpdated,
+  useQueueRealtime,
+} from "@/lib/realtime/useQueueRealtime";
+import {
+  formatNotificationText,
+  type QueueNotificationType,
+} from "@/lib/notifications/provider";
 import type { PublicQueueEntry, Service, Shop } from "@/types/database";
 
 interface LiveQueueViewProps {
@@ -31,6 +39,12 @@ export function LiveQueueView({
   const [service] = useState<Service | null>(initialService);
   const [aheadCount, setAheadCount] = useState<number>(initialAheadCount);
   const [busy, setBusy] = useState(false);
+  const [notifEnabled, setNotifEnabled] = useState(
+    typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+  );
+  const lastStageRef = useRef<QueueNotificationType | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -45,10 +59,67 @@ export function LiveQueueView({
     }
   }, [entry.id]);
 
+  useQueueRealtime(shop.id, refresh);
+
   useEffect(() => {
-    const timer = setInterval(refresh, 2500);
-    return () => clearInterval(timer);
-  }, [refresh]);
+    if (
+      entry.status === "done" ||
+      entry.status === "cancelled" ||
+      entry.status === "no_show"
+    ) {
+      return;
+    }
+
+    let nextStage: QueueNotificationType | null = null;
+    if (entry.status === "called" || entry.status === "in_service" || aheadCount === 0) {
+      nextStage = "you_are_next";
+    } else if (aheadCount === 1) {
+      nextStage = "head_out";
+    } else if (aheadCount === 2) {
+      nextStage = "two_away";
+    }
+
+    if (nextStage && nextStage !== lastStageRef.current) {
+      lastStageRef.current = nextStage;
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        const { title, body } = formatNotificationText({
+          type: nextStage,
+          shopName: shop.name,
+          queueNumber: entry.number,
+          etaMinutes: entry.eta_minutes,
+        });
+        navigator.serviceWorker
+          ?.getRegistration()
+          .then((reg) => {
+            if (reg) {
+              reg.showNotification(title, { body });
+            } else {
+              new Notification(title, { body });
+            }
+          })
+          .catch(() => {
+            new Notification(title, { body });
+          });
+      }
+    }
+  }, [aheadCount, entry.eta_minutes, entry.number, entry.status, shop.name]);
+
+  async function enableNotifications() {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    setNotifEnabled(perm === "granted");
+    if ("serviceWorker" in navigator) {
+      try {
+        await navigator.serviceWorker.register("/sw.js");
+      } catch {
+        // ignore SW registration failure in unsupported environments
+      }
+    }
+  }
 
   async function handleAction(action: "leave" | "rejoin") {
     setBusy(true);
@@ -59,6 +130,7 @@ export function LiveQueueView({
         body: JSON.stringify({ action }),
       });
       if (res.ok) {
+        notifyShopQueueUpdated(shop.id);
         await refresh();
       }
     } finally {
@@ -167,11 +239,28 @@ export function LiveQueueView({
           </div>
         </section>
 
-        {/* Bottom pill: "Avg. cut ≈ 12 min" */}
-        <div className="flex justify-center pt-1">
+        {/* Bottom pill: "Avg. cut ≈ 12 min" + Web Push opt-in */}
+        <div className="flex flex-col items-center gap-2.5 pt-1">
           <span className="inline-flex items-center rounded-full bg-white px-4 py-2 text-xs font-semibold text-[#0B3D2E] border border-[#E7E5E0] shadow-xs">
             {t("avgCutPill", { min: shop.avg_cut_minutes })}
           </span>
+
+          {!isFinished && (
+            <button
+              type="button"
+              onClick={enableNotifications}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+                notifEnabled
+                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                  : "bg-[#0B3D2E]/10 text-[#0B3D2E] hover:bg-[#0B3D2E]/15"
+              }`}
+            >
+              <BellRing className="h-3.5 w-3.5" />
+              {notifEnabled
+                ? t("notificationsEnabled")
+                : t("enableNotifications")}
+            </button>
+          )}
         </div>
 
         {/* Leave-queue / Re-join actions */}
