@@ -23,21 +23,21 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("en");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("ehleqli_locale") as Locale | null;
-    if (saved === "en" || saved === "ar") {
-      setLocaleState(saved);
-    }
-  }, []);
-
-  useEffect(() => {
     const dir = locale === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
-    window.localStorage.setItem("ehleqli_locale", locale);
   }, [locale]);
 
-  const setLocale = (next: Locale) => setLocaleState(next);
-  const toggleLocale = () => setLocaleState((prev) => (prev === "en" ? "ar" : "en"));
+  const setLocale = (next: Locale) => {
+    setLocaleState(next);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("ehleqli_locale", next);
+    }
+  };
+
+  const toggleLocale = () => {
+    setLocale(locale === "en" ? "ar" : "en");
+  };
 
   const t = (key: keyof Dictionary, vars?: Record<string, string | number>) => {
     let text = dictionaries[locale][key] ?? dictionaries.en[key] ?? String(key);
