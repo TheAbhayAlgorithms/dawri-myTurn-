@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { getShopBySlug } from "@/lib/store/queue-store";
 import { JoinForm } from "@/components/customer/JoinForm";
@@ -8,6 +9,7 @@ async function JoinShopContent({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await connection();
   const { slug } = await params;
   const data = await getShopBySlug(slug);
 

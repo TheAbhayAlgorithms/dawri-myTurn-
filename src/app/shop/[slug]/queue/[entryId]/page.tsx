@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { getQueueEntryStatus } from "@/lib/store/queue-store";
 import { LiveQueueView } from "@/components/customer/LiveQueueView";
@@ -8,6 +9,7 @@ async function LiveQueueContent({
 }: {
   params: Promise<{ slug: string; entryId: string }>;
 }) {
+  await connection();
   const { entryId } = await params;
   const data = await getQueueEntryStatus(entryId);
 

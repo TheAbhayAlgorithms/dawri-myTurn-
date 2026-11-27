@@ -3,17 +3,23 @@
 import React, { useCallback, useState } from "react";
 import Link from "next/link";
 import {
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  DollarSign,
+  History,
   Play,
   Plus,
-  Power,
+  Printer,
+  QrCode,
   Settings,
   UserCheck,
   UserX,
   Users,
   X,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
@@ -44,6 +50,10 @@ export function DashboardView({
   const [entries, setEntries] = useState<PublicQueueEntry[]>(initialEntries);
   const [stats, setStats] = useState<DashboardStats>(initialStats);
   const [busy, setBusy] = useState(false);
+
+  // One-click Permanent QR modal
+  const [qrOpen, setQrOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   // Walk-in modal state
   const [walkInOpen, setWalkInOpen] = useState(false);
@@ -96,6 +106,20 @@ export function DashboardView({
     setWalkInOpen(false);
   }
 
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "https://ehleqli.com";
+  const permanentQrUrl = `${origin}/shop/${shop.slug}/join`;
+
+  async function copyQrLink() {
+    try {
+      await navigator.clipboard.writeText(permanentQrUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   const serviceMap = new Map(services.map((s) => [s.id, s]));
   const activeEntries = entries.filter(
     (e) => e.status === "in_service" || e.status === "called"
@@ -115,8 +139,15 @@ export function DashboardView({
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <StatusBadge isOpen={shop.is_open} />
+            <StatusBadge isOpen={true} />
             <LanguageToggle />
+            <Link
+              href="/dashboard/history"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B3D2E] hover:bg-stone-50"
+            >
+              <History className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">History</span>
+            </Link>
             <Link
               href="/dashboard/settings"
               className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B3D2E] hover:bg-stone-50"
@@ -144,16 +175,11 @@ export function DashboardView({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              disabled={busy}
-              onClick={() => dispatchAction({ type: "toggle_open" })}
-              className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold transition cursor-pointer ${
-                shop.is_open
-                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100"
-                  : "bg-stone-100 text-stone-700 border border-stone-300 hover:bg-stone-200"
-              }`}
+              onClick={() => setQrOpen(true)}
+              className="inline-flex items-center gap-2 rounded-2xl border border-[#0B3D2E]/20 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-[#0B3D2E] hover:bg-emerald-100 transition cursor-pointer"
             >
-              <Power className="h-4 w-4" />
-              {shop.is_open ? t("openQueue") : t("closeQueue")}
+              <QrCode className="h-4 w-4" />
+              Open QR
             </button>
 
             <button
@@ -178,16 +204,31 @@ export function DashboardView({
           </div>
         </section>
 
-        {/* Basic Stats */}
+        {/* Daily Stats & Money Total */}
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-2xl bg-white p-4 border border-[#E7E5E0] shadow-xs">
-            <p className="text-xs font-semibold text-[#6B7280]">
-              {t("servedToday")}
+            <p className="text-xs font-semibold text-[#6B7280]">Users Today</p>
+            <p className="mt-1.5 text-3xl font-extrabold text-[#0F1F1A] tabular-nums">
+              {stats.usersToday}
             </p>
-            <p className="mt-1.5 text-3xl font-extrabold text-[#0B3D2E] tabular-nums">
-              {stats.servedToday}
+            <p className="text-[11px] text-[#6B7280] mt-0.5">
+              {stats.servedToday} done • {stats.waitingCount} waiting
             </p>
           </div>
+
+          <div className="rounded-2xl bg-[#0B3D2E] p-4 text-white shadow-xs">
+            <p className="text-xs font-semibold text-emerald-200 inline-flex items-center gap-1">
+              <DollarSign className="h-3.5 w-3.5" />
+              Today&apos;s Money
+            </p>
+            <p className="mt-1.5 text-3xl font-extrabold tabular-nums">
+              ${stats.todayEarned}
+            </p>
+            <p className="text-[11px] text-emerald-200/80 mt-0.5">
+              ${stats.todayExpected} total incl. queue
+            </p>
+          </div>
+
           <div className="rounded-2xl bg-white p-4 border border-[#E7E5E0] shadow-xs">
             <p className="text-xs font-semibold text-[#6B7280]">
               {t("waiting")}
@@ -196,6 +237,7 @@ export function DashboardView({
               {stats.waitingCount}
             </p>
           </div>
+
           <div className="rounded-2xl bg-white p-4 border border-[#E7E5E0] shadow-xs">
             <p className="text-xs font-semibold text-[#6B7280]">
               {t("avgWait")}
@@ -204,13 +246,35 @@ export function DashboardView({
               {stats.avgWaitMinutes}m
             </p>
           </div>
-          <div className="rounded-2xl bg-white p-4 border border-[#E7E5E0] shadow-xs">
-            <p className="text-xs font-semibold text-[#6B7280]">
-              Busiest Hour
-            </p>
-            <p className="mt-1.5 text-3xl font-extrabold text-[#0F1F1A] tabular-nums">
-              {stats.busiestHour}
-            </p>
+        </section>
+
+        {/* Today by Category */}
+        <section className="rounded-3xl bg-white p-5 border border-[#E7E5E0] shadow-sm">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[#6B7280] mb-3">
+            Today by Category
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {stats.categoryBreakdown.map((cat) => (
+              <div
+                key={cat.serviceId}
+                className="flex items-center justify-between rounded-2xl bg-[#FAF8F5] px-4 py-3 border border-[#E7E5E0]"
+              >
+                <div>
+                  <p className="font-bold text-sm text-[#0F1F1A]">
+                    {locale === "ar" && cat.nameAr ? cat.nameAr : cat.name}
+                  </p>
+                  <p className="text-xs text-[#6B7280]">${cat.price} each</p>
+                </div>
+                <div className="text-end">
+                  <p className="text-lg font-extrabold text-[#0B3D2E] tabular-nums">
+                    {cat.count} <span className="text-xs font-semibold text-[#6B7280]">users</span>
+                  </p>
+                  <p className="text-xs font-bold text-emerald-700 tabular-nums">
+                    ${cat.earned} earned
+                  </p>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -243,7 +307,7 @@ export function DashboardView({
                           #{entry.number} • {entry.customer_name}
                         </h3>
                         <p className="text-xs text-emerald-100/80 mt-0.5">
-                          {svc ? svc.name : "Cut"}
+                          {svc ? `${svc.name} ($${Number(svc.price).toFixed(0)})` : "Cut"}
                         </p>
                       </div>
                     </div>
@@ -330,7 +394,11 @@ export function DashboardView({
                           {entry.customer_name}
                         </p>
                         <p className="text-xs text-[#6B7280] inline-flex items-center gap-2">
-                          <span>{svc ? svc.name : "Cut"}</span>
+                          <span>
+                            {svc
+                              ? `${svc.name} ($${Number(svc.price).toFixed(0)})`
+                              : "Cut"}
+                          </span>
                           <span>•</span>
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3 w-3" />
@@ -379,6 +447,69 @@ export function DashboardView({
           )}
         </section>
       </main>
+
+      {/* One-Click Permanent QR Modal */}
+      {qrOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl border border-[#E7E5E0] text-center space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-[#0F1F1A]">
+                Permanent Shop QR
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQrOpen(false)}
+                className="rounded-full p-1 text-stone-400 hover:bg-stone-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#6B7280]">
+              Customers scan this to pick a service, see prices, and join the queue.
+            </p>
+
+            <div className="inline-flex rounded-3xl bg-[#FAF8F5] p-5 border border-[#E7E5E0]">
+              <QRCodeSVG
+                value={permanentQrUrl}
+                size={200}
+                bgColor="#FAF8F5"
+                fgColor="#0B3D2E"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-2">
+              {services.map((s) => (
+                <span
+                  key={s.id}
+                  className="rounded-full bg-[#FAF8F5] border border-[#E7E5E0] px-3 py-1 text-xs font-bold text-[#0B3D2E]"
+                >
+                  {s.name} ${Number(s.price).toFixed(0)}
+                </span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={copyQrLink}
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#E7E5E0] bg-[#FAF8F5] px-4 py-2.5 text-xs font-bold text-[#0F1F1A] hover:bg-stone-100 cursor-pointer"
+              >
+                {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                {copied ? "Copied!" : "Copy Link"}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#0B3D2E] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#14533F] cursor-pointer"
+              >
+                <Printer className="h-4 w-4" />
+                Print QR
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Walk-in Modal */}
       {walkInOpen && (

@@ -25,6 +25,10 @@ function todayDateStr(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function daysAgoDateStr(days: number): string {
+  return new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+}
+
 function createInitialDemoDb(): DemoDb {
   const shopId = "11111111-1111-4111-8111-111111111111";
   const cutId = "22222222-2222-4222-8222-222222222201";
@@ -134,6 +138,82 @@ function createInitialDemoDb(): DemoDb {
         started_at: null,
         finished_at: null,
         eta_minutes: 12,
+      },
+      // Sample history for yesterday & 2 days ago
+      {
+        id: "33333333-3333-4333-8333-333333333201",
+        shop_id: shopId,
+        queue_date: daysAgoDateStr(1),
+        number: 1,
+        customer_name: "Faisal",
+        phone: "+966500000201",
+        service_id: fullId,
+        status: "done",
+        joined_at: new Date(now - 86400_000 - 3600_000).toISOString(),
+        called_at: new Date(now - 86400_000 - 3000_000).toISOString(),
+        started_at: new Date(now - 86400_000 - 2900_000).toISOString(),
+        finished_at: new Date(now - 86400_000 - 1800_000).toISOString(),
+        eta_minutes: 0,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333202",
+        shop_id: shopId,
+        queue_date: daysAgoDateStr(1),
+        number: 2,
+        customer_name: "Nasser",
+        phone: "+966500000202",
+        service_id: cutId,
+        status: "done",
+        joined_at: new Date(now - 86400_000 - 1800_000).toISOString(),
+        called_at: new Date(now - 86400_000 - 1500_000).toISOString(),
+        started_at: new Date(now - 86400_000 - 1400_000).toISOString(),
+        finished_at: new Date(now - 86400_000 - 700_000).toISOString(),
+        eta_minutes: 0,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333203",
+        shop_id: shopId,
+        queue_date: daysAgoDateStr(1),
+        number: 3,
+        customer_name: "Rami",
+        phone: "+966500000203",
+        service_id: beardId,
+        status: "done",
+        joined_at: new Date(now - 86400_000 - 700_000).toISOString(),
+        called_at: new Date(now - 86400_000 - 600_000).toISOString(),
+        started_at: new Date(now - 86400_000 - 500_000).toISOString(),
+        finished_at: new Date(now - 86400_000 - 100_000).toISOString(),
+        eta_minutes: 0,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333301",
+        shop_id: shopId,
+        queue_date: daysAgoDateStr(2),
+        number: 1,
+        customer_name: "Hassan",
+        phone: "+966500000301",
+        service_id: cutId,
+        status: "done",
+        joined_at: new Date(now - 2 * 86400_000 - 2400_000).toISOString(),
+        called_at: new Date(now - 2 * 86400_000 - 2000_000).toISOString(),
+        started_at: new Date(now - 2 * 86400_000 - 1900_000).toISOString(),
+        finished_at: new Date(now - 2 * 86400_000 - 1100_000).toISOString(),
+        eta_minutes: 0,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333302",
+        shop_id: shopId,
+        queue_date: daysAgoDateStr(2),
+        number: 2,
+        customer_name: "Yousef",
+        phone: "+966500000302",
+        service_id: fullId,
+        status: "done",
+        joined_at: new Date(now - 2 * 86400_000 - 1100_000).toISOString(),
+        called_at: new Date(now - 2 * 86400_000 - 900_000).toISOString(),
+        started_at: new Date(now - 2 * 86400_000 - 800_000).toISOString(),
+        finished_at: new Date(now - 2 * 86400_000 - 100_000).toISOString(),
+        eta_minutes: 0,
       },
     ],
     waitlist: [],
@@ -597,11 +677,111 @@ export async function updateCustomerEntryAction(
   return { entry: sanitizeEntry(updated as QueueEntry) };
 }
 
+export interface CategoryStat {
+  serviceId: string;
+  name: string;
+  nameAr: string | null;
+  price: number;
+  count: number;
+  earned: number;
+  total: number;
+}
+
 export interface DashboardStats {
   servedToday: number;
+  usersToday: number;
   waitingCount: number;
   avgWaitMinutes: number;
   busiestHour: string;
+  todayEarned: number;
+  todayExpected: number;
+  categoryBreakdown: CategoryStat[];
+}
+
+export interface DailyHistorySummary {
+  date: string;
+  totalCustomers: number;
+  servedCount: number;
+  totalAmount: number;
+  categories: { name: string; count: number; amount: number }[];
+}
+
+function buildTodayStats(
+  list: PublicQueueEntry[],
+  services: Service[],
+  fallbackAvgCut: number
+): DashboardStats {
+  const validToday = list.filter(
+    (e) => e.status !== "cancelled" && e.status !== "no_show"
+  );
+  const doneEntries = validToday.filter((e) => e.status === "done");
+
+  const waitDurations = doneEntries
+    .filter((e) => e.started_at && e.joined_at)
+    .map(
+      (e) =>
+        (new Date(e.started_at!).getTime() - new Date(e.joined_at).getTime()) /
+        60_000
+    )
+    .filter((m) => m >= 0);
+
+  const avgWaitMinutes =
+    waitDurations.length > 0
+      ? Math.round(
+          waitDurations.reduce((a, b) => a + b, 0) / waitDurations.length
+        )
+      : fallbackAvgCut;
+
+  const hourBuckets = new Map<number, number>();
+  for (const e of validToday) {
+    const h = new Date(e.joined_at).getHours();
+    hourBuckets.set(h, (hourBuckets.get(h) ?? 0) + 1);
+  }
+  let busiestHourNum = new Date().getHours();
+  let maxHits = 0;
+  for (const [h, count] of hourBuckets.entries()) {
+    if (count > maxHits) {
+      maxHits = count;
+      busiestHourNum = h;
+    }
+  }
+  const busiestHour = `${String(busiestHourNum).padStart(2, "0")}:00`;
+
+  const servicePriceMap = new Map(services.map((s) => [s.id, Number(s.price)]));
+  const todayEarned = doneEntries.reduce(
+    (sum, e) => sum + (servicePriceMap.get(e.service_id) ?? 0),
+    0
+  );
+  const todayExpected = validToday.reduce(
+    (sum, e) => sum + (servicePriceMap.get(e.service_id) ?? 0),
+    0
+  );
+
+  const categoryBreakdown: CategoryStat[] = services.map((svc) => {
+    const svcEntries = validToday.filter((e) => e.service_id === svc.id);
+    const svcDone = svcEntries.filter((e) => e.status === "done");
+    const price = Number(svc.price);
+    return {
+      serviceId: svc.id,
+      name: svc.name,
+      nameAr: svc.name_ar,
+      price,
+      count: svcEntries.length,
+      earned: svcDone.length * price,
+      total: svcEntries.length * price,
+    };
+  });
+
+  return {
+    servedToday: doneEntries.length,
+    usersToday: validToday.length,
+    waitingCount: validToday.filter((e) => e.status === "waiting").length,
+    avgWaitMinutes,
+    busiestHour,
+    todayEarned,
+    todayExpected,
+    categoryBreakdown,
+  };
 }
 
 export async function getDashboardState(slug = "abu-khaled-barbers"): Promise<{
@@ -630,49 +810,13 @@ export async function getDashboardState(slug = "abu-khaled-barbers"): Promise<{
       shop.avg_cut_minutes,
       shop.chairs
     );
-
-    const doneEntries = recomputed.filter((e) => e.status === "done");
-    const waitDurations = doneEntries
-      .filter((e) => e.started_at && e.joined_at)
-      .map(
-        (e) =>
-          (new Date(e.started_at!).getTime() - new Date(e.joined_at).getTime()) /
-          60_000
-      )
-      .filter((m) => m >= 0);
-
-    const avgWaitMinutes =
-      waitDurations.length > 0
-        ? Math.round(
-            waitDurations.reduce((a, b) => a + b, 0) / waitDurations.length
-          )
-        : shop.avg_cut_minutes;
-
-    const hourBuckets = new Map<number, number>();
-    for (const e of recomputed) {
-      const h = new Date(e.joined_at).getHours();
-      hourBuckets.set(h, (hourBuckets.get(h) ?? 0) + 1);
-    }
-    let busiestHourNum = new Date().getHours();
-    let maxHits = 0;
-    for (const [h, count] of hourBuckets.entries()) {
-      if (count > maxHits) {
-        maxHits = count;
-        busiestHourNum = h;
-      }
-    }
-    const busiestHour = `${String(busiestHourNum).padStart(2, "0")}:00`;
+    const sanitized = recomputed.map(sanitizeEntry);
 
     return {
       shop,
       services,
-      entries: recomputed.map(sanitizeEntry),
-      stats: {
-        servedToday: doneEntries.length,
-        waitingCount: recomputed.filter((e) => e.status === "waiting").length,
-        avgWaitMinutes,
-        busiestHour,
-      },
+      entries: sanitized,
+      stats: buildTodayStats(sanitized, services, shop.avg_cut_minutes),
     };
   }
 
@@ -698,19 +842,98 @@ export async function getDashboardState(slug = "abu-khaled-barbers"): Promise<{
     .order("number", { ascending: true });
 
   const list = (rows ?? []) as PublicQueueEntry[];
-  const doneEntries = list.filter((e) => e.status === "done");
+  const svcList = (services ?? []) as Service[];
 
   return {
     shop: shop as Shop,
-    services: (services ?? []) as Service[],
+    services: svcList,
     entries: list,
-    stats: {
-      servedToday: doneEntries.length,
-      waitingCount: list.filter((e) => e.status === "waiting").length,
-      avgWaitMinutes: shop.avg_cut_minutes,
-      busiestHour: "17:00",
-    },
+    stats: buildTodayStats(list, svcList, shop.avg_cut_minutes),
   };
+}
+
+export async function getHistoryState(slug = "abu-khaled-barbers"): Promise<{
+  shop: Shop;
+  days: DailyHistorySummary[];
+} | null> {
+  let shop: Shop | undefined;
+  let services: Service[] = [];
+  let entries: PublicQueueEntry[] = [];
+
+  if (!isSupabaseConfigured()) {
+    const db = readDemoDb();
+    shop = db.shops.find((s) => s.slug === slug) ?? db.shops[0];
+    if (!shop) return null;
+    services = db.services
+      .filter((sv) => sv.shop_id === shop!.id)
+      .sort((a, b) => a.sort_order - b.sort_order);
+    entries = db.queue_entries
+      .filter((e) => e.shop_id === shop!.id)
+      .map(sanitizeEntry);
+  } else {
+    const supabase = createAdminClient();
+    const { data: s } = await supabase
+      .from("shops")
+      .select("*")
+      .eq("slug", slug)
+      .single();
+    if (!s) return null;
+    shop = s as Shop;
+
+    const { data: svcs } = await supabase
+      .from("services")
+      .select("*")
+      .eq("shop_id", shop.id)
+      .order("sort_order", { ascending: true });
+    services = (svcs ?? []) as Service[];
+
+    const { data: rows } = await supabase
+      .from("public_queue_entries")
+      .select("*")
+      .eq("shop_id", shop.id)
+      .order("queue_date", { ascending: false });
+    entries = (rows ?? []) as PublicQueueEntry[];
+  }
+
+  const serviceMap = new Map(services.map((s) => [s.id, s]));
+  const byDate = new Map<string, PublicQueueEntry[]>();
+
+  for (const e of entries) {
+    if (e.status === "cancelled" || e.status === "no_show") continue;
+    const arr = byDate.get(e.queue_date) ?? [];
+    arr.push(e);
+    byDate.set(e.queue_date, arr);
+  }
+
+  const days: DailyHistorySummary[] = Array.from(byDate.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, dayEntries]) => {
+      const doneEntries = dayEntries.filter((e) => e.status === "done");
+      const totalAmount = doneEntries.reduce((sum, e) => {
+        const svc = serviceMap.get(e.service_id);
+        return sum + (svc ? Number(svc.price) : 0);
+      }, 0);
+
+      const categories = services.map((svc) => {
+        const count = dayEntries.filter((e) => e.service_id === svc.id).length;
+        const doneCount = doneEntries.filter((e) => e.service_id === svc.id).length;
+        return {
+          name: svc.name,
+          count,
+          amount: doneCount * Number(svc.price),
+        };
+      });
+
+      return {
+        date,
+        totalCustomers: dayEntries.length,
+        servedCount: doneEntries.length,
+        totalAmount,
+        categories,
+      };
+    });
+
+  return { shop, days };
 }
 
 export type BarberAction =
