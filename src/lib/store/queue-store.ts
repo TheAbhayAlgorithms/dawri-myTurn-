@@ -596,3 +596,500 @@ export async function updateCustomerEntryAction(
   }
   return { entry: sanitizeEntry(updated as QueueEntry) };
 }
+
+export interface DashboardStats {
+  servedToday: number;
+  waitingCount: number;
+  avgWaitMinutes: number;
+  busiestHour: string;
+}
+
+export async function getDashboardState(slug = "abu-khaled-barbers"): Promise<{
+  shop: Shop;
+  services: Service[];
+  entries: PublicQueueEntry[];
+  stats: DashboardStats;
+} | null> {
+  const today = todayDateStr();
+
+  if (!isSupabaseConfigured()) {
+    const db = readDemoDb();
+    const shop = db.shops.find((s) => s.slug === slug) ?? db.shops[0];
+    if (!shop) return null;
+
+    const services = db.services
+      .filter((sv) => sv.shop_id === shop.id)
+      .sort((a, b) => a.sort_order - b.sort_order);
+
+    const todayEntries = db.queue_entries
+      .filter((e) => e.shop_id === shop.id && e.queue_date === today)
+      .sort((a, b) => a.number - b.number);
+
+    const recomputed = recomputeQueueEtas(
+      todayEntries,
+      shop.avg_cut_minutes,
+      shop.chairs
+    );
+
+    const doneEntries = recomputed.filter((e) => e.status === "done");
+    const waitDurations = doneEntries
+      .filter((e) => e.started_at && e.joined_at)
+      .map(
+        (e) =>
+          (new Date(e.started_at!).getTime() - new Date(e.joined_at).getTime()) /
+          60_000
+      )
+      .filter((m) => m >= 0);
+
+    const avgWaitMinutes =
+      waitDurations.length > 0
+        ? Math.round(
+            waitDurations.reduce((a, b) => a + b, 0) / waitDurations.length
+          )
+        : shop.avg_cut_minutes;
+
+    const hourBuckets = new Map<number, number>();
+    for (const e of recomputed) {
+      const h = new Date(e.joined_at).getHours();
+      hourBuckets.set(h, (hourBuckets.get(h) ?? 0) + 1);
+    }
+    let busiestHourNum = new Date().getHours();
+    let maxHits = 0;
+    for (const [h, count] of hourBuckets.entries()) {
+      if (count > maxHits) {
+        maxHits = count;
+        busiestHourNum = h;
+      }
+    }
+    const busiestHour = `${String(busiestHourNum).padStart(2, "0")}:00`;
+
+    return {
+      shop,
+      services,
+      entries: recomputed.map(sanitizeEntry),
+      stats: {
+        servedToday: doneEntries.length,
+        waitingCount: recomputed.filter((e) => e.status === "waiting").length,
+        avgWaitMinutes,
+        busiestHour,
+      },
+    };
+  }
+
+  const supabase = createAdminClient();
+  const { data: shop } = await supabase
+    .from("shops")
+    .select("*")
+    .eq("slug", slug)
+    .single();
+  if (!shop) return null;
+
+  const { data: services } = await supabase
+    .from("services")
+    .select("*")
+    .eq("shop_id", shop.id)
+    .order("sort_order", { ascending: true });
+
+  const { data: rows } = await supabase
+    .from("public_queue_entries")
+    .select("*")
+    .eq("shop_id", shop.id)
+    .eq("queue_date", today)
+    .order("number", { ascending: true });
+
+  const list = (rows ?? []) as PublicQueueEntry[];
+  const doneEntries = list.filter((e) => e.status === "done");
+
+  return {
+    shop: shop as Shop,
+    services: (services ?? []) as Service[],
+    entries: list,
+    stats: {
+      servedToday: doneEntries.length,
+      waitingCount: list.filter((e) => e.status === "waiting").length,
+      avgWaitMinutes: shop.avg_cut_minutes,
+      busiestHour: "17:00",
+    },
+  };
+}
+
+export type BarberAction =
+  | { type: "toggle_open"; slug: string }
+  | { type: "call_next"; slug: string }
+  | { type: "start_cut"; slug: string; entryId: string }
+  | { type: "done"; slug: string; entryId: string }
+  | { type: "no_show"; slug: string; entryId: string }
+  | {
+      type: "walk_in";
+      slug: string;
+      customerName: string;
+      serviceId: string;
+      phone?: string;
+    };
+
+export async function advanceQueue(
+  action: BarberAction
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const today = todayDateStr();
+  const nowIso = new Date().toISOString();
+
+  if (!isSupabaseConfigured()) {
+    const db = readDemoDb();
+    const shopIdx = db.shops.findIndex((s) => s.slug === action.slug);
+    if (shopIdx === -1) return { error: "Shop not found", status: 404 };
+    const shop = db.shops[shopIdx];
+
+    if (action.type === "toggle_open") {
+      db.shops[shopIdx] = { ...shop, is_open: !shop.is_open };
+      writeDemoDb(db);
+      return { ok: true };
+    }
+
+    if (action.type === "walk_in") {
+      const todayEntries = db.queue_entries.filter(
+        (e) => e.shop_id === shop.id && e.queue_date === today
+      );
+      const maxNum = todayEntries.reduce((m, e) => Math.max(m, e.number), 0);
+      const waitingAhead = todayEntries.filter(
+        (e) => e.status === "waiting"
+      ).length;
+      db.queue_entries.push({
+        id: crypto.randomUUID(),
+        shop_id: shop.id,
+        queue_date: today,
+        number: maxNum + 1,
+        customer_name: action.customerName.trim() || "Walk-in",
+        phone: action.phone?.trim() || `walkin-${Date.now()}`,
+        service_id: action.serviceId,
+        status: "waiting",
+        joined_at: nowIso,
+        called_at: null,
+        started_at: null,
+        finished_at: null,
+        eta_minutes: computeEtaMinutes(
+          waitingAhead,
+          shop.avg_cut_minutes,
+          shop.chairs
+        ),
+      });
+      writeDemoDb(db);
+      return { ok: true };
+    }
+
+    if (action.type === "call_next") {
+      const nextWaiting = db.queue_entries
+        .filter(
+          (e) =>
+            e.shop_id === shop.id &&
+            e.queue_date === today &&
+            e.status === "waiting"
+        )
+        .sort((a, b) => a.number - b.number)[0];
+
+      if (!nextWaiting) {
+        return { error: "No waiting customers.", status: 400 };
+      }
+
+      const idx = db.queue_entries.findIndex((e) => e.id === nextWaiting.id);
+      db.queue_entries[idx] = {
+        ...nextWaiting,
+        status: "called",
+        called_at: nowIso,
+        eta_minutes: 0,
+      };
+      writeDemoDb(db);
+      return { ok: true };
+    }
+
+    const idx = db.queue_entries.findIndex((e) => e.id === action.entryId);
+    if (idx === -1) return { error: "Entry not found", status: 404 };
+    const entry = db.queue_entries[idx];
+
+    if (action.type === "start_cut") {
+      db.queue_entries[idx] = {
+        ...entry,
+        status: "in_service",
+        started_at: nowIso,
+        called_at: entry.called_at ?? nowIso,
+        eta_minutes: 0,
+      };
+      writeDemoDb(db);
+      return { ok: true };
+    }
+
+    if (action.type === "done") {
+      db.queue_entries[idx] = {
+        ...entry,
+        status: "done",
+        finished_at: nowIso,
+        eta_minutes: 0,
+      };
+
+      // Auto-call the next waiting customer so live ahead count updates immediately
+      const nextWaiting = db.queue_entries
+        .filter(
+          (e) =>
+            e.shop_id === shop.id &&
+            e.queue_date === today &&
+            e.status === "waiting"
+        )
+        .sort((a, b) => a.number - b.number)[0];
+
+      if (nextWaiting) {
+        const nextIdx = db.queue_entries.findIndex((e) => e.id === nextWaiting.id);
+        db.queue_entries[nextIdx] = {
+          ...nextWaiting,
+          status: "called",
+          called_at: nowIso,
+          eta_minutes: 0,
+        };
+      }
+
+      // Self-adjust rolling average cut time from recent completed cuts
+      const recentDurations = db.queue_entries
+        .filter(
+          (e) =>
+            e.shop_id === shop.id &&
+            e.status === "done" &&
+            e.started_at &&
+            e.finished_at
+        )
+        .slice(-5)
+        .map((e) =>
+          Math.round(
+            (new Date(e.finished_at!).getTime() -
+              new Date(e.started_at!).getTime()) /
+              60_000
+          )
+        )
+        .filter((m) => m >= 3 && m <= 60);
+
+      if (recentDurations.length >= 2) {
+        const rolling = Math.round(
+          recentDurations.reduce((a, b) => a + b, 0) / recentDurations.length
+        );
+        db.shops[shopIdx] = { ...db.shops[shopIdx], avg_cut_minutes: rolling };
+      }
+
+      writeDemoDb(db);
+      return { ok: true };
+    }
+
+    if (action.type === "no_show") {
+      db.queue_entries[idx] = {
+        ...entry,
+        status: "no_show",
+        finished_at: nowIso,
+      };
+      const nextWaiting = db.queue_entries
+        .filter(
+          (e) =>
+            e.shop_id === shop.id &&
+            e.queue_date === today &&
+            e.status === "waiting"
+        )
+        .sort((a, b) => a.number - b.number)[0];
+
+      if (nextWaiting) {
+        const nextIdx = db.queue_entries.findIndex((e) => e.id === nextWaiting.id);
+        db.queue_entries[nextIdx] = {
+          ...nextWaiting,
+          status: "called",
+          called_at: nowIso,
+          eta_minutes: 0,
+        };
+      }
+      writeDemoDb(db);
+      return { ok: true };
+    }
+
+    return { error: "Unsupported action", status: 400 };
+  }
+
+  // Supabase mode
+  const supabase = createAdminClient();
+  const { data: shop } = await supabase
+    .from("shops")
+    .select("*")
+    .eq("slug", action.slug)
+    .single();
+  if (!shop) return { error: "Shop not found", status: 404 };
+
+  if (action.type === "toggle_open") {
+    await supabase
+      .from("shops")
+      .update({ is_open: !shop.is_open })
+      .eq("id", shop.id);
+    return { ok: true };
+  }
+
+  if (action.type === "walk_in") {
+    const { data: rows } = await supabase
+      .from("queue_entries")
+      .select("number, status")
+      .eq("shop_id", shop.id)
+      .eq("queue_date", today);
+    const maxNum = (rows ?? []).reduce((m, r) => Math.max(m, r.number), 0);
+    const waitingAhead = (rows ?? []).filter((r) => r.status === "waiting").length;
+
+    await supabase.from("queue_entries").insert({
+      shop_id: shop.id,
+      queue_date: today,
+      number: maxNum + 1,
+      customer_name: action.customerName.trim() || "Walk-in",
+      phone: action.phone?.trim() || `walkin-${Date.now()}`,
+      service_id: action.serviceId,
+      status: "waiting",
+      eta_minutes: computeEtaMinutes(
+        waitingAhead,
+        shop.avg_cut_minutes,
+        shop.chairs
+      ),
+    });
+    return { ok: true };
+  }
+
+  if (action.type === "call_next") {
+    const { data: nextWaiting } = await supabase
+      .from("queue_entries")
+      .select("*")
+      .eq("shop_id", shop.id)
+      .eq("queue_date", today)
+      .eq("status", "waiting")
+      .order("number", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (!nextWaiting) return { error: "No waiting customers.", status: 400 };
+    await supabase
+      .from("queue_entries")
+      .update({ status: "called", called_at: nowIso, eta_minutes: 0 })
+      .eq("id", nextWaiting.id);
+    return { ok: true };
+  }
+
+  if (action.type === "start_cut") {
+    await supabase
+      .from("queue_entries")
+      .update({ status: "in_service", started_at: nowIso, eta_minutes: 0 })
+      .eq("id", action.entryId);
+    return { ok: true };
+  }
+
+  if (action.type === "done" || action.type === "no_show") {
+    await supabase
+      .from("queue_entries")
+      .update({
+        status: action.type === "done" ? "done" : "no_show",
+        finished_at: nowIso,
+        eta_minutes: 0,
+      })
+      .eq("id", action.entryId);
+
+    const { data: nextWaiting } = await supabase
+      .from("queue_entries")
+      .select("id")
+      .eq("shop_id", shop.id)
+      .eq("queue_date", today)
+      .eq("status", "waiting")
+      .order("number", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (nextWaiting) {
+      await supabase
+        .from("queue_entries")
+        .update({ status: "called", called_at: nowIso, eta_minutes: 0 })
+        .eq("id", nextWaiting.id);
+    }
+    return { ok: true };
+  }
+
+  return { error: "Unsupported action", status: 400 };
+}
+
+export async function updateShopSettings(input: {
+  slug: string;
+  name?: string;
+  name_ar?: string;
+  address?: string;
+  avg_cut_minutes?: number;
+  chairs?: number;
+  no_show_window_minutes?: number;
+  services?: Array<{ id: string; name: string; price: number; duration_minutes: number }>;
+}): Promise<{ ok: true } | { error: string; status: number }> {
+  if (!isSupabaseConfigured()) {
+    const db = readDemoDb();
+    const idx = db.shops.findIndex((s) => s.slug === input.slug);
+    if (idx === -1) return { error: "Shop not found", status: 404 };
+
+    const current = db.shops[idx];
+    db.shops[idx] = {
+      ...current,
+      name: input.name?.trim() || current.name,
+      name_ar: input.name_ar?.trim() ?? current.name_ar,
+      address: input.address?.trim() ?? current.address,
+      avg_cut_minutes: Math.max(1, Number(input.avg_cut_minutes ?? current.avg_cut_minutes)),
+      chairs: Math.max(1, Number(input.chairs ?? current.chairs)),
+      no_show_window_minutes: Math.max(
+        1,
+        Number(input.no_show_window_minutes ?? current.no_show_window_minutes)
+      ),
+    };
+
+    if (Array.isArray(input.services)) {
+      for (const svc of input.services) {
+        const sIdx = db.services.findIndex((s) => s.id === svc.id);
+        if (sIdx !== -1) {
+          db.services[sIdx] = {
+            ...db.services[sIdx],
+            name: svc.name.trim() || db.services[sIdx].name,
+            price: Math.max(0, Number(svc.price)),
+            duration_minutes: Math.max(1, Number(svc.duration_minutes)),
+          };
+        }
+      }
+    }
+
+    writeDemoDb(db);
+    return { ok: true };
+  }
+
+  const supabase = createAdminClient();
+  const { data: shop } = await supabase
+    .from("shops")
+    .select("*")
+    .eq("slug", input.slug)
+    .single();
+  if (!shop) return { error: "Shop not found", status: 404 };
+
+  await supabase
+    .from("shops")
+    .update({
+      name: input.name?.trim() || shop.name,
+      name_ar: input.name_ar?.trim() ?? shop.name_ar,
+      address: input.address?.trim() ?? shop.address,
+      avg_cut_minutes: Math.max(1, Number(input.avg_cut_minutes ?? shop.avg_cut_minutes)),
+      chairs: Math.max(1, Number(input.chairs ?? shop.chairs)),
+      no_show_window_minutes: Math.max(
+        1,
+        Number(input.no_show_window_minutes ?? shop.no_show_window_minutes)
+      ),
+    })
+    .eq("id", shop.id);
+
+  if (Array.isArray(input.services)) {
+    for (const svc of input.services) {
+      await supabase
+        .from("services")
+        .update({
+          name: svc.name.trim(),
+          price: Math.max(0, Number(svc.price)),
+          duration_minutes: Math.max(1, Number(svc.duration_minutes)),
+        })
+        .eq("id", svc.id);
+    }
+  }
+
+  return { ok: true };
+}
+
