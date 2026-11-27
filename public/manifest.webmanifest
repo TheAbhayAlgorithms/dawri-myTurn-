@@ -1,0 +1,17 @@
+{
+  "name": "Ehleqli — Live Barbershop Queue",
+  "short_name": "Ehleqli",
+  "description": "Skip the waiting room. Join your barbershop's live digital queue from your phone.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#0B3D2E",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
