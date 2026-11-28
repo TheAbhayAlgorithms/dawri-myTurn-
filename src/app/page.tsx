@@ -8,11 +8,12 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useI18n } from "@/i18n/context";
+import { useOrigin } from "@/lib/useOrigin";
 
 export default function HomePage() {
   const { t } = useI18n();
-  const joinUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/join` : "/join";
+  const origin = useOrigin();
+  const joinUrl = `${origin}/join`;
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#0F1F1A] flex flex-col">

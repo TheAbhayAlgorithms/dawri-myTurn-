@@ -18,6 +18,7 @@ import {
   notifyShopQueueUpdated,
   useQueueRealtime,
 } from "@/lib/realtime/useQueueRealtime";
+import { useOrigin } from "@/lib/useOrigin";
 import type { DashboardState } from "@/lib/store/queue-store";
 
 interface DashboardViewProps {
@@ -30,6 +31,8 @@ export function DashboardView({ initialState }: DashboardViewProps) {
   const [busy, setBusy] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const origin = useOrigin();
+  const permanentQrUrl = `${origin}/join`;
 
   const refresh = useCallback(async () => {
     try {
@@ -73,10 +76,6 @@ export function DashboardView({ initialState }: DashboardViewProps) {
       setBusy(false);
     }
   }
-
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://dawri.app";
-  const permanentQrUrl = `${origin}/join`;
 
   async function copyQrLink() {
     try {
