@@ -131,7 +131,10 @@ export async function joinQueue(input: {
   customerName: string;
   phone: string;
   serviceId?: string;
-}): Promise<{ entry: PublicQueueEntry; shop: Shop } | { error: string; status: number }> {
+}): Promise<
+  | { entry: PublicQueueEntry; shop: Shop; aheadCount: number }
+  | { error: string; status: number }
+> {
   const cleanName = input.customerName.trim();
   const cleanPhone = input.phone.trim();
 
@@ -153,7 +156,17 @@ export async function joinQueue(input: {
       (e.status === "waiting" || e.status === "called" || e.status === "in_service")
   );
   if (duplicate) {
-    return { entry: sanitizeEntry(duplicate), shop: db.shop };
+    const dupCurrent = todayEntries.find(
+      (e) => e.status === "in_service" || e.status === "called"
+    );
+    let dupAhead = 0;
+    if (duplicate.status === "waiting") {
+      dupAhead =
+        todayEntries.filter(
+          (e) => e.status === "waiting" && e.number < duplicate.number
+        ).length + (dupCurrent ? 1 : 0);
+    }
+    return { entry: sanitizeEntry(duplicate), shop: db.shop, aheadCount: dupAhead };
   }
 
   const maxNum = todayEntries.reduce((m, e) => Math.max(m, e.number), 0);
@@ -184,7 +197,7 @@ export async function joinQueue(input: {
 
   db.entries.push(newEntry);
   writeDb(db);
-  return { entry: sanitizeEntry(newEntry), shop: db.shop };
+  return { entry: sanitizeEntry(newEntry), shop: db.shop, aheadCount };
 }
 
 export async function getQueueEntryStatus(entryId: string): Promise<{

@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { notFound } from "next/navigation";
 import { getQueueEntryStatus } from "@/lib/store/queue-store";
 import { LiveQueueView } from "@/components/customer/LiveQueueView";
 
@@ -13,15 +12,12 @@ async function QueueStatusContent({
   const { entryId } = await params;
   const data = await getQueueEntryStatus(entryId);
 
-  if (!data) {
-    notFound();
-  }
-
   return (
     <LiveQueueView
-      initialEntry={data.entry}
-      initialShop={data.shop}
-      initialAheadCount={data.aheadCount}
+      entryId={entryId}
+      initialEntry={data?.entry ?? null}
+      initialShop={data?.shop ?? null}
+      initialAheadCount={data?.aheadCount ?? 0}
     />
   );
 }

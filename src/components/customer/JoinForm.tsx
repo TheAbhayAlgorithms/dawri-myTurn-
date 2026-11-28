@@ -45,6 +45,17 @@ export function JoinForm({ shop }: JoinFormProps) {
         return;
       }
 
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(
+          `dawri_ticket_${data.entry.id}`,
+          JSON.stringify({
+            entry: data.entry,
+            shop: data.shop,
+            aheadCount: data.aheadCount ?? 0,
+          })
+        );
+      }
+
       notifyShopQueueUpdated(shop.id);
       router.push(`/queue/${data.entry.id}`);
     } catch {

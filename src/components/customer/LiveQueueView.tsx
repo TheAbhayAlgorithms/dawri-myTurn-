@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Bell, BellRing, LogOut, RotateCcw } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -19,41 +20,74 @@ import {
 import type { PublicQueueEntry, Service, Shop } from "@/types/database";
 
 interface LiveQueueViewProps {
-  initialEntry: PublicQueueEntry;
-  initialShop: Shop;
+  entryId?: string;
+  initialEntry: PublicQueueEntry | null;
+  initialShop: Shop | null;
   initialService?: Service | null;
   initialAheadCount: number;
 }
 
+interface TicketState {
+  entry: PublicQueueEntry;
+  shop: Shop;
+  aheadCount: number;
+}
+
 export function LiveQueueView({
+  entryId,
   initialEntry,
   initialShop,
   initialAheadCount,
 }: LiveQueueViewProps) {
   const { t } = useI18n();
-  const [entry, setEntry] = useState<PublicQueueEntry>(initialEntry);
-  const [shop, setShop] = useState<Shop>(initialShop);
-  const [aheadCount, setAheadCount] = useState<number>(initialAheadCount);
+
+  const [ticket, setTicket] = useState<TicketState | null>(() => {
+    if (initialEntry && initialShop) {
+      return {
+        entry: initialEntry,
+        shop: initialShop,
+        aheadCount: initialAheadCount,
+      };
+    }
+    if (typeof window !== "undefined" && entryId) {
+      try {
+        const cached = window.sessionStorage.getItem(`dawri_ticket_${entryId}`);
+        if (cached) return JSON.parse(cached) as TicketState;
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return null;
+  });
+
   const [busy, setBusy] = useState(false);
   const [notifEnabled, setNotifEnabled] = useState(false);
   const lastStageRef = useRef<QueueNotificationType | null>(null);
 
+  const activeEntryId = ticket?.entry.id ?? entryId ?? "";
+  const activeShopId = ticket?.shop.id ?? "11111111-1111-4111-8111-111111111111";
+
   const refresh = useCallback(async () => {
+    if (!activeEntryId) return;
     try {
-      const res = await fetch(`/api/queue/${entry.id}`, { cache: "no-store" });
+      const res = await fetch(`/api/queue/${activeEntryId}`, { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      setEntry(data.entry);
-      setShop(data.shop);
-      setAheadCount(data.aheadCount);
+      setTicket({
+        entry: data.entry,
+        shop: data.shop,
+        aheadCount: data.aheadCount,
+      });
     } catch {
       // ignore transient errors
     }
-  }, [entry.id]);
+  }, [activeEntryId]);
 
-  useQueueRealtime(shop.id, refresh);
+  useQueueRealtime(activeShopId, refresh);
 
   useEffect(() => {
+    if (!ticket) return;
+    const { entry, shop, aheadCount } = ticket;
     if (
       entry.status === "done" ||
       entry.status === "cancelled" ||
@@ -98,7 +132,7 @@ export function LiveQueueView({
           });
       }
     }
-  }, [aheadCount, entry.eta_minutes, entry.number, entry.status, shop.name]);
+  }, [ticket]);
 
   async function enableNotifications() {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -114,15 +148,16 @@ export function LiveQueueView({
   }
 
   async function handleAction(action: "leave" | "rejoin") {
+    if (!ticket) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/queue/${entry.id}`, {
+      const res = await fetch(`/api/queue/${ticket.entry.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action }),
       });
       if (res.ok) {
-        notifyShopQueueUpdated(shop.id);
+        notifyShopQueueUpdated(ticket.shop.id);
         await refresh();
       }
     } finally {
@@ -130,6 +165,24 @@ export function LiveQueueView({
     }
   }
 
+  if (!ticket) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] flex flex-col items-center justify-center px-4 text-center space-y-4">
+        <BrandLogo href="/" />
+        <p className="text-base font-bold text-[#0F1F1A]">
+          Queue ticket not found.
+        </p>
+        <Link
+          href="/join"
+          className="rounded-2xl bg-[#0B3D2E] px-5 py-3 text-sm font-bold text-white hover:bg-[#14533F]"
+        >
+          {t("joinQueue")}
+        </Link>
+      </div>
+    );
+  }
+
+  const { entry, shop, aheadCount } = ticket;
   const isCalledOrActive =
     entry.status === "called" || entry.status === "in_service";
   const isFinished =
