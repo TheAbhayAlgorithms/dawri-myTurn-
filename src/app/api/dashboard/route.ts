@@ -1,14 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDashboardState } from "@/lib/store/queue-store";
 
-export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const slug = searchParams.get("slug") || "abu-khaled-barbers";
-  const data = await getDashboardState(slug);
-
-  if (!data) {
-    return NextResponse.json({ error: "Shop not found" }, { status: 404 });
-  }
-
+export async function GET() {
+  const data = await getDashboardState();
   return NextResponse.json(data);
 }

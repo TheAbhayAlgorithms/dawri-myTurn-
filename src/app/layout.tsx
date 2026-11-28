@@ -16,9 +16,9 @@ const cairo = Cairo({
 });
 
 export const metadata: Metadata = {
-  title: "Ehleqli (احلقلي) — Live Barbershop Queue",
+  title: "dawri — CUT'S WITH ABHAY",
   description:
-    "Skip the waiting room. Join your barbershop's live digital queue from your phone and walk in just in time.",
+    "Skip the waiting room at CUT'S WITH ABHAY. Scan the QR, get your token number, and see how many people are ahead live.",
   manifest: "/manifest.webmanifest",
 };
 

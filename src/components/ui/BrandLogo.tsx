@@ -23,7 +23,6 @@ export function BrandLogo({ href = "/", size = "md" }: BrandLogoProps) {
         className={`${boxSize} bg-[#0B3D2E] flex items-center justify-center shadow-sm shrink-0`}
         aria-hidden="true"
       >
-        {/* White chevron/scissor-like "<" mark */}
         <svg
           viewBox="0 0 24 24"
           className="h-5 w-5 text-white"

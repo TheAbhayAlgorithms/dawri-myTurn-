@@ -1,13 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { Bell, BellRing, LogOut, RotateCcw } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { StatCard } from "@/components/ui/StatCard";
 import { QueueAvatars } from "@/components/ui/QueueAvatars";
-import { ProgressRing } from "@/components/ui/ProgressRing";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
 import { useI18n } from "@/i18n/context";
 import {
@@ -23,28 +21,32 @@ import type { PublicQueueEntry, Service, Shop } from "@/types/database";
 interface LiveQueueViewProps {
   initialEntry: PublicQueueEntry;
   initialShop: Shop;
-  initialService: Service | null;
+  initialService?: Service | null;
   initialAheadCount: number;
 }
 
 export function LiveQueueView({
   initialEntry,
   initialShop,
-  initialService,
   initialAheadCount,
 }: LiveQueueViewProps) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const [entry, setEntry] = useState<PublicQueueEntry>(initialEntry);
   const [shop, setShop] = useState<Shop>(initialShop);
-  const [service] = useState<Service | null>(initialService);
   const [aheadCount, setAheadCount] = useState<number>(initialAheadCount);
   const [busy, setBusy] = useState(false);
-  const [notifEnabled, setNotifEnabled] = useState(
-    typeof window !== "undefined" &&
+  const [notifEnabled, setNotifEnabled] = useState(false);
+  const lastStageRef = useRef<QueueNotificationType | null>(null);
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
       "Notification" in window &&
       Notification.permission === "granted"
-  );
-  const lastStageRef = useRef<QueueNotificationType | null>(null);
+    ) {
+      setNotifEnabled(true);
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -55,7 +57,7 @@ export function LiveQueueView({
       setShop(data.shop);
       setAheadCount(data.aheadCount);
     } catch {
-      // Silently ignore transient offline poll errors
+      // ignore transient errors
     }
   }, [entry.id]);
 
@@ -116,7 +118,7 @@ export function LiveQueueView({
       try {
         await navigator.serviceWorker.register("/sw.js");
       } catch {
-        // ignore SW registration failure in unsupported environments
+        // ignore
       }
     }
   }
@@ -138,13 +140,6 @@ export function LiveQueueView({
     }
   }
 
-  const shopName = locale === "ar" && shop.name_ar ? shop.name_ar : shop.name;
-  const serviceName = service
-    ? locale === "ar" && service.name_ar
-      ? service.name_ar
-      : service.name
-    : null;
-
   const isCalledOrActive =
     entry.status === "called" || entry.status === "in_service";
   const isFinished =
@@ -154,97 +149,80 @@ export function LiveQueueView({
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] pb-12">
-      {/* Header with Ehleqli wordmark + green ● Live indicator */}
       <header className="border-b border-[#E7E5E0] bg-[#FAF8F5]">
         <div className="mx-auto flex max-w-md items-center justify-between px-4 py-4">
-          <BrandLogo href={`/shop/${shop.slug}`} />
+          <BrandLogo href="/" />
           <div className="flex items-center gap-2">
-            <StatusBadge isOpen={shop.is_open} />
+            <StatusBadge isOpen={true} />
             <LanguageToggle />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-md px-4 pt-5 space-y-4">
-        {/* Shop name below header */}
+      <main className="mx-auto max-w-md px-4 pt-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-[#0F1F1A]">
-              {shopName}
+              {shop.name}
             </h1>
-            {serviceName && (
-              <p className="text-xs font-medium text-[#6B7280] mt-0.5">
-                {entry.customer_name} • {serviceName}
-              </p>
-            )}
+            <p className="text-xs font-medium text-[#6B7280] mt-0.5">
+              {entry.customer_name}
+            </p>
           </div>
           {isCalledOrActive && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-[#F97316]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-[#0B3D2E]">
               <Bell className="h-3.5 w-3.5" />
-              {entry.status === "in_service" ? "In Chair" : "Called"}
+              Your Turn
             </span>
           )}
         </div>
 
-        {/* Two stat cards side by side: "Your no." (white) and "Ahead" (dark green) */}
+        {/* Token No. & Ahead */}
         <div className="grid grid-cols-2 gap-3.5">
-          <StatCard label={t("yourNo")} value={entry.number} variant="light" />
+          <StatCard label={t("yourNo")} value={`#${entry.number}`} variant="light" />
           <StatCard
             label={t("ahead")}
-            value={isFinished ? 0 : aheadCount}
+            value={isFinished || isCalledOrActive ? 0 : aheadCount}
             variant="forest"
           />
         </div>
 
-        {/* Row of person icons showing people ahead + orange "you" + dark green "more" chip */}
-        {!isFinished && <QueueAvatars aheadCount={aheadCount} />}
+        {/* Visual Queue Row */}
+        {!isFinished && !isCalledOrActive && (
+          <QueueAvatars aheadCount={aheadCount} />
+        )}
 
-        {/* Circular progress ring with minutes inside + "Your turn in N min" beside it */}
-        <section className="flex items-center gap-4 rounded-3xl bg-white p-5 border border-[#E7E5E0] shadow-sm">
-          <ProgressRing
-            minutes={isCalledOrActive ? 0 : entry.eta_minutes}
-            maxMinutes={Math.max(30, shop.avg_cut_minutes * 4)}
-          />
-          <div>
-            {entry.status === "waiting" && (
-              <p className="text-lg font-extrabold text-[#0F1F1A] leading-snug">
-                {entry.eta_minutes <= 2
-                  ? t("yourTurnNow")
-                  : t("yourTurnIn", { min: entry.eta_minutes })}
-              </p>
-            )}
-            {isCalledOrActive && (
-              <p className="text-lg font-extrabold text-[#0B3D2E] leading-snug">
-                {t("yourTurnNow")}
-              </p>
-            )}
-            {entry.status === "done" && (
-              <p className="text-lg font-extrabold text-[#0B3D2E]">
-                Cut complete — see you next time!
-              </p>
-            )}
-            {entry.status === "cancelled" && (
-              <p className="text-lg font-extrabold text-stone-600">
-                You left the queue.
-              </p>
-            )}
-            {entry.status === "no_show" && (
-              <p className="text-lg font-extrabold text-amber-700">
-                Marked as no-show.
-              </p>
-            )}
-            <p className="mt-1 text-xs text-[#6B7280]">
-              Updates live automatically — no refresh needed.
+        {/* Live Status Message */}
+        <section className="rounded-3xl bg-white p-6 border border-[#E7E5E0] shadow-sm text-center space-y-1.5">
+          {entry.status === "waiting" && (
+            <p className="text-xl font-extrabold text-[#0F1F1A]">
+              {aheadCount === 0
+                ? t("yourTurnNow")
+                : t("peopleAheadText", { count: aheadCount })}
             </p>
-          </div>
+          )}
+          {isCalledOrActive && (
+            <p className="text-xl font-extrabold text-[#0B3D2E]">
+              {t("yourTurnNow")}
+            </p>
+          )}
+          {entry.status === "done" && (
+            <p className="text-xl font-extrabold text-[#0B3D2E]">
+              Cut complete — thank you for visiting {shop.name}!
+            </p>
+          )}
+          {entry.status === "cancelled" && (
+            <p className="text-xl font-extrabold text-stone-600">
+              You left the queue.
+            </p>
+          )}
+          <p className="text-xs text-[#6B7280]">
+            Updates live automatically — no refresh needed.
+          </p>
         </section>
 
-        {/* Bottom pill: "Avg. cut ≈ 12 min" + Web Push opt-in */}
-        <div className="flex flex-col items-center gap-2.5 pt-1">
-          <span className="inline-flex items-center rounded-full bg-white px-4 py-2 text-xs font-semibold text-[#0B3D2E] border border-[#E7E5E0] shadow-xs">
-            {t("avgCutPill", { min: shop.avg_cut_minutes })}
-          </span>
-
+        {/* Actions */}
+        <div className="pt-2 flex flex-col items-center gap-3">
           {!isFinished && (
             <button
               type="button"
@@ -261,10 +239,7 @@ export function LiveQueueView({
                 : t("enableNotifications")}
             </button>
           )}
-        </div>
 
-        {/* Leave-queue / Re-join actions */}
-        <div className="pt-3 flex items-center justify-center gap-3">
           {!isFinished ? (
             <button
               type="button"
@@ -286,12 +261,6 @@ export function LiveQueueView({
               {t("rejoinQueue")}
             </button>
           )}
-          <Link
-            href={`/shop/${shop.slug}`}
-            className="text-sm font-semibold text-[#0B3D2E] hover:underline px-3 py-2"
-          >
-            Shop info
-          </Link>
         </div>
       </main>
     </div>

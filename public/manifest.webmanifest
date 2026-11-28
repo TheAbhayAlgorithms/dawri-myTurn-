@@ -1,7 +1,7 @@
 {
-  "name": "Ehleqli — Live Barbershop Queue",
-  "short_name": "Ehleqli",
-  "description": "Skip the waiting room. Join your barbershop's live digital queue from your phone.",
+  "name": "dawri — CUT'S WITH ABHAY",
+  "short_name": "dawri",
+  "description": "Live digital queue for CUT'S WITH ABHAY.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FAF8F5",
