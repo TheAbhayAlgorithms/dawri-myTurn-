@@ -62,7 +62,46 @@ function createInitialDb(): QueueDb {
 
 let memoryFallback: QueueDb | null = null;
 
-function readDb(): QueueDb {
+function getKvConfig(): { url: string; token: string } | null {
+  const url =
+    process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token =
+    process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) return { url: url.replace(/\/$/, ""), token };
+  return null;
+}
+
+export function isPersistentStoreConfigured(): boolean {
+  return getKvConfig() !== null;
+}
+
+const KV_KEY = "dawri:queue:v2";
+
+async function readDb(): Promise<QueueDb> {
+  const kv = getKvConfig();
+  if (kv) {
+    try {
+      const res = await fetch(`${kv.url}/get/${KV_KEY}`, {
+        headers: { Authorization: `Bearer ${kv.token}` },
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { result?: string | null };
+        if (json.result) {
+          const parsed = JSON.parse(json.result) as QueueDb;
+          if (parsed && parsed.shop && Array.isArray(parsed.entries)) {
+            return parsed;
+          }
+        }
+      }
+    } catch {
+      // fall through to createInitialDb
+    }
+    const fresh = createInitialDb();
+    await writeDb(fresh);
+    return fresh;
+  }
+
   try {
     if (fs.existsSync(DB_PATH)) {
       const raw = fs.readFileSync(DB_PATH, "utf-8");
@@ -75,12 +114,29 @@ function readDb(): QueueDb {
     if (memoryFallback) return memoryFallback;
   }
   const fresh = createInitialDb();
-  writeDb(fresh);
+  await writeDb(fresh);
   return fresh;
 }
 
-function writeDb(db: QueueDb): void {
+async function writeDb(db: QueueDb): Promise<void> {
   memoryFallback = db;
+  const kv = getKvConfig();
+  if (kv) {
+    try {
+      await fetch(`${kv.url}/set/${KV_KEY}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${kv.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(JSON.stringify(db)),
+      });
+      return;
+    } catch {
+      // ignore
+    }
+  }
+
   try {
     fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), "utf-8");
   } catch {
@@ -112,7 +168,7 @@ export async function getShopBySlug(slug?: string): Promise<{
   nowServingNumber: number | null;
 }> {
   void slug;
-  const db = readDb();
+  const db = await readDb();
   const today = todayDateStr();
   const todayEntries = db.entries.filter((e) => e.queue_date === today);
   const current = todayEntries.find((e) => e.status === "in_service" || e.status === "called");
@@ -145,7 +201,7 @@ export async function joinQueue(input: {
     return { error: "Please enter a valid phone number.", status: 400 };
   }
 
-  const db = readDb();
+  const db = await readDb();
   const today = todayDateStr();
   const todayEntries = db.entries.filter((e) => e.queue_date === today);
 
@@ -196,7 +252,7 @@ export async function joinQueue(input: {
   };
 
   db.entries.push(newEntry);
-  writeDb(db);
+  await writeDb(db);
   return { entry: sanitizeEntry(newEntry), shop: db.shop, aheadCount };
 }
 
@@ -207,7 +263,7 @@ export async function getQueueEntryStatus(entryId: string): Promise<{
   aheadCount: number;
   nowServingNumber: number | null;
 } | null> {
-  const db = readDb();
+  const db = await readDb();
   const entry = db.entries.find((e) => e.id === entryId);
   if (!entry) return null;
 
@@ -240,7 +296,7 @@ export async function updateCustomerEntryAction(
   entryId: string,
   action: "leave" | "rejoin"
 ): Promise<{ entry: PublicQueueEntry } | { error: string; status: number }> {
-  const db = readDb();
+  const db = await readDb();
   const idx = db.entries.findIndex((e) => e.id === entryId);
   if (idx === -1) return { error: "Queue entry not found.", status: 404 };
 
@@ -285,7 +341,7 @@ export async function updateCustomerEntryAction(
     };
   }
 
-  writeDb(db);
+  await writeDb(db);
   return { entry: sanitizeEntry(db.entries[idx]) };
 }
 
@@ -295,10 +351,11 @@ export interface DashboardState {
   waitingCount: number;
   currentEntry: QueueEntry | null;
   waitingEntries: QueueEntry[];
+  persistent: boolean;
 }
 
 export async function getDashboardState(): Promise<DashboardState> {
-  const db = readDb();
+  const db = await readDb();
   const today = todayDateStr();
   const todayEntries = db.entries
     .filter((e) => e.queue_date === today)
@@ -322,6 +379,7 @@ export async function getDashboardState(): Promise<DashboardState> {
     waitingCount: waitingEntries.length,
     currentEntry,
     waitingEntries,
+    persistent: isPersistentStoreConfigured(),
   };
 }
 
@@ -329,13 +387,13 @@ export async function advanceQueue(action: {
   type: "done" | "reset";
   entryId?: string;
 }): Promise<{ ok: true }> {
-  const db = readDb();
+  const db = await readDb();
   const today = todayDateStr();
   const nowIso = new Date().toISOString();
 
   if (action.type === "reset") {
     db.entries = [];
-    writeDb(db);
+    await writeDb(db);
     return { ok: true };
   }
 
@@ -370,7 +428,7 @@ export async function advanceQueue(action: {
       };
     }
 
-    writeDb(db);
+    await writeDb(db);
   }
 
   return { ok: true };
