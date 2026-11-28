@@ -1,46 +1,24 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { notFound } from "next/navigation";
 import { getShopBySlug } from "@/lib/store/queue-store";
-import { ShopView } from "@/components/customer/ShopView";
+import { JoinForm } from "@/components/customer/JoinForm";
 
-async function ShopPageContent({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+async function ShopPageContent() {
   await connection();
-  const { slug } = await params;
-  const data = await getShopBySlug(slug);
-
-  if (!data) {
-    notFound();
-  }
-
-  return (
-    <ShopView
-      shop={data.shop}
-      services={data.services}
-      waitingCount={data.waitingCount}
-      nowServingNumber={data.nowServingNumber}
-    />
-  );
+  const data = await getShopBySlug();
+  return <JoinForm shop={data.shop} />;
 }
 
-export default function ShopPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+export default function ShopPage() {
   return (
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center text-sm font-medium text-[#6B7280]">
-          Loading shop...
+          Loading...
         </div>
       }
     >
-      <ShopPageContent params={params} />
+      <ShopPageContent />
     </Suspense>
   );
 }
