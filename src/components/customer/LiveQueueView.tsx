@@ -38,16 +38,6 @@ export function LiveQueueView({
   const [notifEnabled, setNotifEnabled] = useState(false);
   const lastStageRef = useRef<QueueNotificationType | null>(null);
 
-  useEffect(() => {
-    if (
-      typeof window !== "undefined" &&
-      "Notification" in window &&
-      Notification.permission === "granted"
-    ) {
-      setNotifEnabled(true);
-    }
-  }, []);
-
   const refresh = useCallback(async () => {
     try {
       const res = await fetch(`/api/queue/${entry.id}`, { cache: "no-store" });

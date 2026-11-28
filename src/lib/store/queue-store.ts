@@ -105,12 +105,13 @@ export function sanitizeEntry(entry: QueueEntry): PublicQueueEntry {
   };
 }
 
-export async function getShopBySlug(_slug?: string): Promise<{
+export async function getShopBySlug(slug?: string): Promise<{
   shop: Shop;
   services: Service[];
   waitingCount: number;
   nowServingNumber: number | null;
 }> {
+  void slug;
   const db = readDb();
   const today = todayDateStr();
   const todayEntries = db.entries.filter((e) => e.queue_date === today);
