@@ -2,20 +2,20 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import en from "./en.json";
-import ar from "./ar.json";
+import hi from "./hi.json";
 
-export type Locale = "en" | "ar";
+export type Locale = "en" | "hi";
 type Dictionary = typeof en;
 
 interface I18nContextValue {
   locale: Locale;
-  dir: "ltr" | "rtl";
+  dir: "ltr";
   setLocale: (locale: Locale) => void;
   toggleLocale: () => void;
   t: (key: keyof Dictionary, vars?: Record<string, string | number>) => string;
 }
 
-const dictionaries: Record<Locale, Dictionary> = { en, ar };
+const dictionaries: Record<Locale, Dictionary> = { en, hi };
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
@@ -23,20 +23,19 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("en");
 
   useEffect(() => {
-    const dir = locale === "ar" ? "rtl" : "ltr";
     document.documentElement.lang = locale;
-    document.documentElement.dir = dir;
+    document.documentElement.dir = "ltr";
   }, [locale]);
 
   const setLocale = (next: Locale) => {
     setLocaleState(next);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("ehleqli_locale", next);
+      window.localStorage.setItem("dawri_locale", next);
     }
   };
 
   const toggleLocale = () => {
-    setLocale(locale === "en" ? "ar" : "en");
+    setLocale(locale === "en" ? "hi" : "en");
   };
 
   const t = (key: keyof Dictionary, vars?: Record<string, string | number>) => {
@@ -53,7 +52,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     <I18nContext.Provider
       value={{
         locale,
-        dir: locale === "ar" ? "rtl" : "ltr",
+        dir: "ltr",
         setLocale,
         toggleLocale,
         t,

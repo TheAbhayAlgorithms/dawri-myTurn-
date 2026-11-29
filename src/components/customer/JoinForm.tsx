@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useI18n } from "@/i18n/context";
 import { notifyShopQueueUpdated } from "@/lib/realtime/useQueueRealtime";
 import type { Service, Shop } from "@/types/database";
@@ -69,10 +68,7 @@ export function JoinForm({ shop }: JoinFormProps) {
       <header className="sticky top-0 z-20 border-b border-[#E7E5E0] bg-[#FAF8F5]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-md items-center justify-between px-4 py-3.5">
           <BrandLogo size="sm" href="/" />
-          <div className="flex items-center gap-2">
-            <StatusBadge isOpen={true} />
-            <LanguageToggle />
-          </div>
+          <LanguageToggle />
         </div>
       </header>
 

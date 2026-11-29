@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell, BellRing, LogOut, RotateCcw } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { StatCard } from "@/components/ui/StatCard";
 import { QueueAvatars } from "@/components/ui/QueueAvatars";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
@@ -195,10 +194,7 @@ export function LiveQueueView({
       <header className="border-b border-[#E7E5E0] bg-[#FAF8F5]">
         <div className="mx-auto flex max-w-md items-center justify-between px-4 py-4">
           <BrandLogo href="/" />
-          <div className="flex items-center gap-2">
-            <StatusBadge isOpen={true} />
-            <LanguageToggle />
-          </div>
+          <LanguageToggle />
         </div>
       </header>
 
