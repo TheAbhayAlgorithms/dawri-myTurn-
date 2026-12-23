@@ -1,73 +1,71 @@
-# Ehleqli (احلقلي) — Live Barbershop Queue Platform
+# Ehleqli (`dawri-myTurn-`)
 
-Skip the waiting room. Customers join a barbershop's digital queue from their phone, track their live number and ETA, and walk in just in time. Barbers run the queue from a simple live dashboard.
+Live barbershop queue platform where customers join a digital queue from their phone, track their live number and ETA, and barbers manage the queue from a dashboard.
 
----
+## Key Features
 
-## Quick Start (Local Demo Mode)
+- **Two-Window Local Demo Mode**: Runs out of the box with a pre-seeded in-memory store (`Abu Khaled Barbers`) when Supabase credentials are not configured.
+- **Barber Dashboard (`/dashboard`)**: Manage active and waiting customers in real time.
+- **Customer QR Queue**: QR code generation (`qrcode.react`) and live ETA tracking.
+- **Supabase Backend**: Optional PostgreSQL + Supabase SSR persistence and seeding (`npm run seed`).
 
-Ehleqli works out of the box with a pre-seeded local demo store (`Abu Khaled Barbers`) when Supabase credentials are not set:
+## Tech Stack
+
+- **Framework**: Next.js 16.4 (App Router), React 19, TypeScript 5, Tailwind CSS v4
+- **Backend**: Supabase (`@supabase/supabase-js`, `@supabase/ssr`)
+- **Utilities & Testing**: `qrcode.react`, `lucide-react`, Vitest
+
+## Prerequisites
+
+- Node.js 20+ and npm
+- Optional: Supabase project (falls back to local demo store if omitted)
+
+## Installation & Running
 
 ```bash
+git clone https://github.com/TheAbhayAlgorithms/dawri-myTurn-.git
+cd dawri-myTurn-
 npm install
+cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000) for the customer view and [http://localhost:3000/dashboard](http://localhost:3000/dashboard) for the barber dashboard.
 
-### Two-Window Live Demo (Definition of Done)
+Available scripts in `package.json`:
 
-1. **Window 1 (Barber):** Open [http://localhost:3000/dashboard](http://localhost:3000/dashboard). You will see `#11` in service and `#12`–`#13` waiting.
-2. **Window 2 (Customer):** Open [http://localhost:3000/shop/abu-khaled-barbers](http://localhost:3000/shop/abu-khaled-barbers), tap **Join Queue**, enter a name & phone, pick a service, and confirm.
-   - You will see **Your no. 14 / Ahead 2 / Your turn in 24 min**.
-   - Tap **Notify me when it's time to leave** to enable browser notifications.
-3. In **Window 1 (Barber)**, tap **Done** on `#11`.
-   - **Window 2 (Customer)** updates live with no refresh to **Ahead 1 / Your turn in 12 min** and fires a notification.
-
----
+- `npm run dev` / `npm run build` / `npm run start` — Next.js dev, production build, and start
+- `npm run lint` — Run ESLint
+- `npm test` — Run Vitest suite (`vitest run`)
+- `npm run seed` — Seed Supabase (`tsx supabase/seed.ts`)
 
 ## Environment Variables
 
-Copy `.env.example` to `.env.local` for production Supabase & Web Push support:
+Optional for local demo mode; required for Supabase persistence (see `.env.example`):
 
-| Variable | Required | Description |
-| :--- | :--- | :--- |
-| `NEXT_PUBLIC_SUPABASE_URL` | For Supabase | Your Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | For Supabase | Supabase anonymous public key |
-| `SUPABASE_SERVICE_ROLE_KEY` | For Supabase | Server-side service role key (never expose to client) |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional | Web Push VAPID public key |
-| `VAPID_PRIVATE_KEY` | Optional | Web Push VAPID private key |
-| `VAPID_SUBJECT` | Optional | Contact URI (e.g. `mailto:hello@ehleqli.com`) |
-| `TWILIO_ACCOUNT_SID` | Optional | Twilio SID for SMS/WhatsApp fallback |
-| `TWILIO_AUTH_TOKEN` | Optional | Twilio auth token |
-| `TWILIO_FROM_NUMBER` | Optional | Twilio sender number |
+| Variable | Purpose |
+| :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase public anonymous key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (used by `supabase/seed.ts` and admin client) |
 
----
+## Tests
 
-## Supabase Setup
+```bash
+npm test
+```
 
-1. Create a new Supabase project.
-2. Run the migration SQL in `supabase/migrations/0001_initial_schema.sql` in the Supabase SQL Editor (creates `profiles`, `shops`, `services`, `queue_entries`, `waitlist`, `public_queue_entries` view, RLS policies, and Realtime publications).
-3. Seed demo data (`Abu Khaled Barbers` + services + sample queue):
-   ```bash
-   npm run seed
-   ```
+## Folder Structure
 
----
+```text
+.
+├── public/         # Static assets
+├── src/            # Next.js App Router pages, components, and Supabase clients
+├── supabase/       # Database schema and seed.ts
+└── .env.example    # Environment variable template
+```
 
-## Deploying to Vercel
+## Contributing
 
-1. Push this repository to GitHub/GitLab/Bitbucket.
-2. Import the project in **Vercel** (Next.js App Router is auto-detected).
-3. Add the environment variables from `.env.example` in **Project Settings → Environment Variables**.
-4. Deploy.
-
----
-
-## Scripts
-
-- `npm run dev` — Start local development server
-- `npm test` — Run Vitest unit tests (`src/lib/queue/eta.test.ts`)
-- `npm run lint` — Run ESLint
-- `npm run build` — Production build
-- `npm run seed` — Seed Supabase with demo shop and queue data
+1. Fork the repository and create a feature branch.
+2. Run `npm run lint`, `npm test`, and `npm run build` before opening a pull request.
